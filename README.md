@@ -13,7 +13,9 @@ tool-call order, hallucinated arguments, output schema, latency, cost or an
 LLM-judge rubric. It ships as a single Python package with a CLI, an offline
 HTML report and a local trace viewer.
 
-[中文文档](README_zh.md) · [Evaluation guide](docs/eval_rubric_guide.md) · [Contributing](CONTRIBUTING.md)
+[中文文档](README_zh.md) · [Evaluation guide](docs/eval_rubric_guide.md) · [Contributing](CONTRIBUTING.md) · [GitHub](https://github.com/While1729/agent-replay)
+
+![AgentReplay demo report](docs/screenshots/demo-report.png)
 
 ---
 

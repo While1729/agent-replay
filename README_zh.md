@@ -11,7 +11,9 @@ AgentReplay 会为每个用例同时回放 *baseline*（基线）与 *candidate*
 幻觉参数、输出 Schema、延迟、成本，还是 LLM 评审规则。整个项目是一个 Python 包，
 自带 CLI、离线 HTML 报告和本地轨迹查看器。
 
-[English](README.md) · [评测指南](docs/eval_rubric_guide.md) · [贡献指南](CONTRIBUTING.md)
+[English](README.md) · [评测指南](docs/eval_rubric_guide.md) · [贡献指南](CONTRIBUTING.md) · [GitHub 仓库](https://github.com/While1729/agent-replay)
+
+![AgentReplay 报告界面示例](docs/screenshots/demo-report.png)
 
 ---
 
