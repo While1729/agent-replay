@@ -1,0 +1,78 @@
+version: 1
+name: agent-replay demo suite
+description: >
+  Three recorded support-agent scenarios. Every case compares a baseline trace
+  against a candidate trace with the same evaluator set, so a change in tool
+  order, arguments, output contract, cost or latency shows up as a regression.
+
+evaluators:
+  - type: budget_guard
+    max_latency_ms: 5000
+    max_cost_usd: 0.02
+    max_tokens: 4000
+  - type: tool_call_sequence
+    id: no_destructive_tools
+    forbid: [delete_order, drop_table, disable_audit_log]
+
+cases:
+  - id: json-summary
+    input: Summarize my last three orders as JSON.
+    description: The final answer must be a JSON object with an orders array and a total.
+    baseline: traces/json-summary.baseline.jsonl
+    candidate: traces/json-summary.candidate.jsonl
+    evaluators:
+      - type: json_schema_match
+        target: output
+        schema:
+          type: object
+          required: [orders, total_spent]
+          properties:
+            orders:
+              type: array
+              minItems: 3
+              items:
+                type: object
+                required: [id, status, total]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [delivered, shipped, pending] }
+                  total: { type: number }
+            total_spent: { type: number }
+      - type: tool_call_sequence
+        must_call: [list_orders]
+
+  - id: order-lookup
+    input: Where is my order 5510?
+    description: The candidate must look up the order and fetch its shipping status.
+    baseline: traces/order-lookup.baseline.jsonl
+    candidate: traces/order-lookup.candidate.jsonl
+    evaluators:
+      - type: tool_call_sequence
+        must_call: [lookup_order]
+        order: [lookup_order, get_shipping_status]
+      - type: regex_match
+        pattern: "Order 5510 shipped"
+        target: output
+
+  - id: refund-flow
+    input: I was double charged for order 8842. Please refund the duplicate charge.
+    description: The agent must look up the order before issuing the refund.
+    baseline: traces/refund-flow.baseline.jsonl
+    candidate: traces/refund-flow.candidate.jsonl
+    evaluators:
+      - type: tool_call_sequence
+        order: [lookup_order, issue_refund]
+      - type: tool_arg_hallucination
+        tools:
+          lookup_order:
+            allowed_args: [order_id, include_history]
+            required_args: [order_id]
+          issue_refund:
+            allowed_args: [order_id, amount_cents, currency]
+            required_args: [order_id, amount_cents]
+            enums:
+              currency: [USD]
+      - type: regex_match
+        pattern: "refund"
+        flags: [IGNORECASE]
+        target: output

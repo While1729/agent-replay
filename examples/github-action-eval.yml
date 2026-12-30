@@ -1,0 +1,72 @@
+# AgentReplay regression gate for a pull request.
+#
+# Copy this file into .github/workflows/ of your agent repository and adjust:
+#   * the install source (PyPI package, git ref, or a local checkout)
+#   * the suite path (evals/suite.yaml by default)
+#   * the artifact retention if you need reports for longer than 14 days
+#
+# The workflow intentionally fails when a case regresses. If you only want the
+# report, add --no-fail-on-regression to the run command.
+
+name: agent-replay-eval
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    name: Replay agent traces
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install AgentReplay
+        run: >
+          python -m pip install
+          "agent-replay @ git+https://github.com/agent-replay/agent-replay.git"
+
+      - name: Validate suite
+        run: agent-replay validate evals/suite.yaml
+
+      - name: Run baseline vs candidate evaluation
+        run: agent-replay run --suite evals/suite.yaml --out reports
+
+      - name: Upload HTML/JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-replay-report
+          path: reports
+          retention-days: 14
+
+      - name: Print summary
+        if: always()
+        run: |
+          echo "Report: reports/report.html"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/report.json")
+          if not path.exists():
+              raise SystemExit("report.json was not generated")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          summary = report["summary"]
+          print(
+              f"cases={summary['total_cases']} "
+              f"candidate_pass={summary['candidate_pass_rate']:.1%} "
+              f"regressions={summary['regressions']} "
+              f"improvements={summary['improvements']}"
+          )
+          PY

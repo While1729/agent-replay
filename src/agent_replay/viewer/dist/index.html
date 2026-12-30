@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentReplay · Trace Viewer</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #0f141e;
+    --line: #232b3b;
+    --text: #e6e9f2;
+    --muted: #97a1b6;
+    --dim: #6b7488;
+    --accent: #7aa2f7;
+    --accent-2: #9ece6a;
+    --red: #f7768e;
+    --amber: #e0af68;
+    --cyan: #73daca;
+    --radius: 12px;
+    --mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(122,162,247,.10), transparent 60%),
+      radial-gradient(700px 400px at 95% 0%, rgba(115,218,202,.07), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); }
+
+  .app { min-height: 100vh; display: flex; flex-direction: column; }
+
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(11,14,20,.78);
+    backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; margin-right: 6px; }
+  .brand strong { font-size: 17px; letter-spacing: .2px; }
+  .brand span { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  .file-label {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--panel); color: var(--text); font-size: 13px;
+    transition: border-color .15s, background .15s;
+  }
+  .file-label:hover { border-color: var(--accent); background: #151c2a; }
+  .file-label input { display: none; }
+  .btn {
+    padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font-size: 13px;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.ghost { background: transparent; color: var(--muted); }
+  .hint { color: var(--dim); font-size: 12px; }
+
+  .dropzone {
+    margin: 14px 22px 0; padding: 14px 18px;
+    border: 1px dashed #2c3648; border-radius: var(--radius);
+    background: rgba(18,23,34,.55);
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone.over { border-color: var(--accent); background: rgba(122,162,247,.09); }
+  .dropzone strong { font-size: 13px; }
+  .dropzone code { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+  .dropzone .hint { max-width: 620px; }
+
+  main {
+    flex: 1; display: grid; grid-template-columns: 300px minmax(0, 1fr);
+    gap: 16px; padding: 16px 22px 26px; align-items: start;
+  }
+  .panel {
+    background: linear-gradient(180deg, rgba(18,23,34,.92), rgba(15,20,30,.92));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+    background: rgba(255,255,255,.015);
+  }
+  .panel-head h2 { margin: 0; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .panel-body { padding: 12px 14px; }
+
+  .runs-list { display: flex; flex-direction: column; gap: 8px; }
+  .run-item {
+    padding: 10px 11px; border: 1px solid transparent; border-radius: 10px;
+    background: var(--panel-2); cursor: pointer;
+  }
+  .run-item:hover { border-color: #2c3648; }
+  .run-item.active { border-color: var(--accent); background: rgba(122,162,247,.07); }
+  .run-item .rid { font-family: var(--mono); font-size: 12px; color: var(--text); word-break: break-all; }
+  .run-item .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 5px; color: var(--dim); font-size: 11px; }
+  .role-row { display: flex; gap: 6px; margin-top: 8px; }
+  .role {
+    flex: 1; text-align: center; padding: 4px 6px; border-radius: 6px;
+    border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 11px;
+  }
+  .role:hover { color: var(--text); border-color: #3a465c; }
+  .role.on-base { color: var(--amber); border-color: var(--amber); background: rgba(224,175,104,.09); }
+  .role.on-cand { color: var(--accent-2); border-color: var(--accent-2); background: rgba(158,206,106,.09); }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .stat { padding: 8px 10px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); }
+  .stat .k { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+  .stat .v { font-family: var(--mono); font-size: 14px; margin-top: 2px; }
+
+  .content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: start; }
+  @media (max-width: 1180px) {
+    main { grid-template-columns: 260px minmax(0, 1fr); }
+    .content { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 820px) {
+    main { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+    .dropzone { margin: 12px 12px 0; }
+    header { padding: 12px; }
+    .content { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .toolbar select, .toolbar input[type="search"] {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; max-width: 100%;
+  }
+  .toolbar input[type="search"] { flex: 1; min-width: 120px; }
+
+  .timeline { display: flex; flex-direction: column; gap: 6px; }
+  .event {
+    display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px;
+    padding: 9px 10px; border-radius: 10px; background: var(--panel-2);
+    border: 1px solid transparent;
+  }
+  .event:hover { border-color: #263042; }
+  .seq { font-family: var(--mono); color: var(--dim); font-size: 11px; padding-top: 2px; }
+  .event-main { min-width: 0; }
+  .event-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .badge {
+    font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 5px;
+    background: #1a2230; color: var(--muted); border: 1px solid #242f42;
+  }
+  .badge.tool_call { color: var(--accent); border-color: #2c3e63; background: rgba(122,162,247,.08); }
+  .badge.tool_result { color: var(--cyan); border-color: #22423f; background: rgba(115,218,202,.07); }
+  .badge.error { color: var(--red); border-color: #4b2630; background: rgba(247,118,142,.07); }
+  .badge.final_answer { color: var(--accent-2); border-color: #33452b; background: rgba(158,206,106,.07); }
+  .ename { font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .edur { margin-left: auto; color: var(--dim); font-size: 11px; font-family: var(--mono); }
+  .etext { color: var(--muted); font-size: 12px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  pre.arg {
+    margin: 7px 0 0; padding: 8px 10px; overflow: auto; max-height: 180px;
+    background: #0a0d14; border: 1px solid #1d2534; border-radius: 8px;
+    color: #c8d3e8; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  }
+
+  .diff-summary { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+  }
+  .chip b { font-family: var(--mono); }
+  .chip.added { color: var(--accent-2); border-color: #33452b; }
+  .chip.removed { color: var(--red); border-color: #4b2630; }
+  .chip.changed { color: var(--amber); border-color: #4a3c25; }
+
+  .diff-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .diff-table th {
+    text-align: left; padding: 6px 8px; color: var(--dim); font-weight: 600;
+    border-bottom: 1px solid var(--line); font-size: 10px; text-transform: uppercase; letter-spacing: .05em;
+  }
+  .diff-table td { padding: 7px 8px; border-bottom: 1px solid #1a2230; vertical-align: top; }
+  .diff-table tr:last-child td { border-bottom: 0; }
+  .diff-table .tool { font-family: var(--mono); color: var(--text); white-space: nowrap; }
+  .diff-table .args { font-family: var(--mono); color: var(--muted); word-break: break-word; }
+  .status { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+  .status.same { color: var(--dim); background: #151b26; }
+  .status.added { color: var(--accent-2); background: rgba(158,206,106,.10); }
+  .status.removed { color: var(--red); background: rgba(247,118,142,.10); }
+  .status.changed { color: var(--amber); background: rgba(224,175,104,.10); }
+
+  .arg-diff { margin-top: 12px; display: flex; flex-direction: column; gap: 5px; }
+  .arg-row { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1fr); gap: 8px; font-family: var(--mono); font-size: 11px; }
+  .arg-row .path { color: var(--dim); word-break: break-all; }
+  .arg-row .vals { color: var(--muted); word-break: break-word; }
+  .arg-row .old { color: var(--red); }
+  .arg-row .new { color: var(--accent-2); }
+  .arrow { color: var(--dim); padding: 0 4px; }
+
+  .empty { color: var(--dim); font-size: 12px; padding: 18px 6px; text-align: center; }
+  .notice {
+    padding: 9px 11px; border-radius: 9px; font-size: 12px; color: var(--muted);
+    background: rgba(122,162,247,.06); border: 1px solid #25314a; margin-bottom: 10px;
+  }
+  .section-title { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 7px; }
+  .section-title:first-child { margin-top: 0; }
+  code.inline { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <strong>AgentReplay</strong>
+      <span>Trace Viewer · timeline &amp; diff</span>
+    </div>
+    <div class="spacer"></div>
+    <label class="file-label" for="trace-file">
+      <span aria-hidden="true">⤒</span> Load JSONL
+      <input id="trace-file" type="file" accept=".jsonl,.ndjson,.json,application/x-ndjson,application/json">
+    </label>
+    <button class="btn ghost" id="clear-btn" type="button">Clear</button>
+    <span class="hint" id="source-hint">Drop a trace or use the file picker</span>
+  </header>
+
+  <div class="dropzone" id="dropzone">
+    <div>
+      <strong>Drop trace files here</strong>
+      <div class="hint">One <code>.jsonl</code> file can hold a run per line, or a single run with its events. Load a baseline file, then a candidate file to compare them.</div>
+    </div>
+    <code>agent-replay view traces/ --port 8765</code>
+  </div>
+
+  <main>
+    <aside class="panel" aria-label="Runs">
+      <div class="panel-head"><h2>Runs</h2><span class="hint" id="run-count">0</span></div>
+      <div class="panel-body">
+        <div class="runs-list" id="runs-list"><div class="empty">No runs loaded</div></div>
+        <div class="stats" id="stats"></div>
+      </div>
+    </aside>
+
+    <section class="content">
+      <div class="panel" aria-label="Timeline">
+        <div class="panel-head">
+          <h2>Timeline</h2>
+          <select id="timeline-run" aria-label="Timeline run"></select>
+        </div>
+        <div class="panel-body">
+          <div class="toolbar">
+            <input id="event-filter" type="search" placeholder="Filter events…" aria-label="Filter events">
+            <span class="hint" id="event-count"></span>
+          </div>
+          <div class="timeline" id="timeline"><div class="empty">Load a JSONL trace to inspect its events.</div></div>
+        </div>
+      </div>
+
+      <div class="panel" aria-label="Diff">
+        <div class="panel-head">
+          <h2>Diff · baseline vs candidate</h2>
+          <span class="hint" id="diff-hint"></span>
+        </div>
+        <div class="panel-body">
+          <div class="toolbar">
+            <label class="hint" for="baseline-select">baseline</label>
+            <select id="baseline-select" aria-label="Baseline run"></select>
+            <label class="hint" for="candidate-select">candidate</label>
+            <select id="candidate-select" aria-label="Candidate run"></select>
+          </div>
+          <div class="diff-summary" id="diff-summary"></div>
+          <div id="diff-body"><div class="empty">Load two runs to compare tool calls and arguments.</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const state = {
+    runs: [],
+    selectedId: null,
+    baselineId: null,
+    candidateId: null,
+    filter: ""
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+  function runMap() {
+    return new Map(state.runs.map((run) => [run.run_id, run]));
+  }
+
+  function normaliseEvent(raw, fallbackRunId) {
+    const type = raw.type || "system";
+    return {
+      event_id: raw.event_id || `e-${Math.random().toString(36).slice(2)}`,
+      run_id: raw.run_id || fallbackRunId,
+      seq: Number.isFinite(raw.seq) ? raw.seq : 0,
+      type,
+      name: raw.name ?? null,
+      content: raw.content ?? null,
+      arguments: raw.arguments ?? null,
+      result: raw.result ?? null,
+      error: raw.error ?? null,
+      call_id: raw.call_id ?? null,
+      duration_ms: raw.duration_ms ?? null,
+      usage: raw.usage ?? null,
+      metadata: raw.metadata ?? {},
+      started_at: raw.started_at ?? null
+    };
+  }
+
+  function normaliseRun(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const runId = raw.run_id || raw.runId || raw.id;
+    if (!runId) return null;
+    const events = Array.isArray(raw.events) ? raw.events : [];
+    return {
+      run_id: String(runId),
+      case_id: raw.case_id ?? null,
+      agent: raw.agent ?? "unknown",
+      input: raw.input ?? null,
+      output: raw.output ?? null,
+      status: raw.status ?? "success",
+      duration_ms: raw.duration_ms ?? null,
+      usage: raw.usage ?? null,
+      metadata: raw.metadata ?? {},
+      events: events.map((event) => normaliseEvent(event, String(runId)))
+    };
+  }
+
+  function parseTraceText(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed.map(normaliseRun).filter(Boolean);
+        if (parsed && Array.isArray(parsed.runs)) return parsed.runs.map(normaliseRun).filter(Boolean);
+        const single = normaliseRun(parsed);
+        if (single) return [single];
+      } catch (error) {
+        if (!trimmed.includes("\n")) throw error;
+      }
+    }
+    const runs = [];
+    const grouped = new Map();
+    for (const line of trimmed.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const raw = JSON.parse(line);
+      const run = normaliseRun(raw);
+      if (run) { runs.push(run); continue; }
+      if (raw && raw.type) {
+        const runId = raw.run_id || "imported-run";
+        if (!grouped.has(runId)) grouped.set(runId, []);
+        grouped.get(runId).push(raw);
+      }
+    }
+    for (const [runId, events] of grouped) {
+      const run = normaliseRun({ run_id: runId, events });
+      if (run) runs.push(run);
+    }
+    return runs;
+  }
+
+  function mergeRuns(incoming) {
+    const byId = new Map(state.runs.map((run) => [run.run_id, run]));
+    for (const run of incoming) byId.set(run.run_id, run);
+    state.runs = [...byId.values()].sort((a, b) => a.run_id.localeCompare(b.run_id));
+    if (!state.selectedId && state.runs.length) state.selectedId = state.runs[0].run_id;
+    if (state.baselineId === null && state.runs.length) state.baselineId = state.runs[0].run_id;
+    if (state.candidateId === null && state.runs.length) {
+      state.candidateId = state.runs[1] ? state.runs[1].run_id : state.runs[0].run_id;
+    }
+  }
+
+  function toolCalls(run) {
+    const calls = [];
+    for (const event of run.events) {
+      if (event.type === "tool_call") {
+        calls.push({
+          key: `${event.name || "tool"}#${calls.filter((c) => c.name === event.name).length}`,
+          call_id: event.call_id || event.event_id,
+          name: event.name || "tool",
+          arguments: event.arguments || {},
+          seq: event.seq
+        });
+      }
+      if (event.type === "tool_result") {
+        const call = [...calls].reverse().find((c) => c.call_id === event.call_id || c.name === event.name);
+        if (call) { call.result = event.result; call.error = event.error; }
+      }
+    }
+    return calls;
+  }
+
+  function flatten(value, prefix, out) {
+    if (value === null || value === undefined) { out.set(prefix || "$", String(value)); return out; }
+    if (Array.isArray(value)) {
+      if (!value.length) out.set(prefix || "$", "[]");
+      value.forEach((item, index) => flatten(item, prefix ? `${prefix}[${index}]` : `[${index}]`, out));
+      return out;
+    }
+    if (typeof value === "object") {
+      const keys = Object.keys(value);
+      if (!keys.length) out.set(prefix || "$", "{}");
+      for (const key of keys) flatten(value[key], prefix ? `${prefix}.${key}` : key, out);
+      return out;
+    }
+    out.set(prefix || "$", String(value));
+    return out;
+  }
+
+  function diffArguments(a, b) {
+    const left = flatten(a, "", new Map());
+    const right = flatten(b, "", new Map());
+    const paths = [...new Set([...left.keys(), ...right.keys()])].sort();
+    const rows = [];
+    for (const path of paths) {
+      const before = left.has(path) ? left.get(path) : null;
+      const after = right.has(path) ? right.get(path) : null;
+      if (before !== after) rows.push({ path: path || "$", before, after });
+    }
+    return rows;
+  }
+
+  function computeDiff(baseline, candidate) {
+    const baseCalls = toolCalls(baseline);
+    const candCalls = toolCalls(candidate);
+    const rows = [];
+    const baseByKey = new Map(baseCalls.map((call) => [call.key, call]));
+    const candByKey = new Map(candCalls.map((call) => [call.key, call]));
+    const keys = [...new Set([...baseByKey.keys(), ...candByKey.keys()])];
+    let added = 0, removed = 0, changed = 0, same = 0;
+    for (const key of keys) {
+      const before = baseByKey.get(key);
+      const after = candByKey.get(key);
+      let status = "same";
+      if (!before) status = "added";
+      else if (!after) status = "removed";
+      else if (JSON.stringify(before.arguments) !== JSON.stringify(after.arguments)) status = "changed";
+      if (status === "added") added += 1;
+      else if (status === "removed") removed += 1;
+      else if (status === "changed") changed += 1;
+      else same += 1;
+      rows.push({ key, before, after, status });
+    }
+    return { rows, added, removed, changed, same, baseCalls, candCalls };
+  }
+
+  function formatValue(value) {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "string") return value.length > 80 ? value.slice(0, 77) + "…" : value;
+    if (typeof value === "object") return JSON.stringify(value).slice(0, 120);
+    return String(value);
+  }
+
+  function usageOf(run) {
+    let prompt = 0, completion = 0, cost = 0;
+    for (const event of run.events) {
+      if (!event.usage) continue;
+      prompt += Number(event.usage.prompt_tokens || 0);
+      completion += Number(event.usage.completion_tokens || 0);
+      cost += Number(event.usage.cost_usd || 0);
+    }
+    if (run.usage) {
+      prompt = Number(run.usage.prompt_tokens || prompt);
+      completion = Number(run.usage.completion_tokens || completion);
+      cost = Number(run.usage.cost_usd || cost);
+    }
+    return { prompt, completion, cost };
+  }
+
+  function renderRuns() {
+    const list = $("runs-list");
+    $("run-count").textContent = String(state.runs.length);
+    if (!state.runs.length) {
+      list.innerHTML = '<div class="empty">No runs loaded</div>';
+      $("stats").innerHTML = "";
+      return;
+    }
+    list.innerHTML = state.runs.map((run) => {
+      const usage = usageOf(run);
+      const active = run.run_id === state.selectedId ? " active" : "";
+      const base = run.run_id === state.baselineId ? " on-base" : "";
+      const cand = run.run_id === state.candidateId ? " on-cand" : "";
+      return `<div class="run-item${active}" data-run="${esc(run.run_id)}">
+        <div class="rid">${esc(run.run_id)}</div>
+        <div class="meta"><span>${run.events.length} events</span><span>${toolCalls(run).length} tool calls</span><span>${esc(run.status || "success")}</span></div>
+        <div class="role-row">
+          <button class="role${base}" type="button" data-role="baseline" data-run="${esc(run.run_id)}">baseline</button>
+          <button class="role${cand}" type="button" data-role="candidate" data-run="${esc(run.run_id)}">candidate</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    const selected = runMap().get(state.selectedId) || state.runs[0];
+    const usage = usageOf(selected);
+    const calls = toolCalls(selected);
+    $("stats").innerHTML = `
+      <div class="stat"><div class="k">events</div><div class="v">${selected.events.length}</div></div>
+      <div class="stat"><div class="k">tools</div><div class="v">${calls.length}</div></div>
+      <div class="stat"><div class="k">tokens</div><div class="v">${usage.prompt + usage.completion}</div></div>
+      <div class="stat"><div class="k">cost</div><div class="v">$${usage.cost.toFixed(5)}</div></div>`;
+  }
+
+  function renderSelects() {
+    const options = state.runs.map((run) => `<option value="${esc(run.run_id)}">${esc(run.run_id)}</option>`).join("");
+    $("timeline-run").innerHTML = options;
+    $("baseline-select").innerHTML = options;
+    $("candidate-select").innerHTML = options;
+    if (state.selectedId) $("timeline-run").value = state.selectedId;
+    if (state.baselineId) $("baseline-select").value = state.baselineId;
+    if (state.candidateId) $("candidate-select").value = state.candidateId;
+  }
+
+  function renderTimeline() {
+    const run = runMap().get(state.selectedId) || state.runs[0];
+    const timeline = $("timeline");
+    if (!run) {
+      timeline.innerHTML = '<div class="empty">Load a JSONL trace to inspect its events.</div>';
+      $("event-count").textContent = "";
+      return;
+    }
+    const filter = state.filter.trim().toLowerCase();
+    const events = run.events.filter((event) => {
+      if (!filter) return true;
+      return [event.type, event.name, event.content, JSON.stringify(event.arguments)]
+        .some((value) => String(value || "").toLowerCase().includes(filter));
+    });
+    $("event-count").textContent = `${events.length} / ${run.events.length}`;
+    if (!events.length) {
+      timeline.innerHTML = '<div class="empty">No events match this filter.</div>';
+      return;
+    }
+    timeline.innerHTML = events.map((event) => {
+      const args = event.arguments ? `<pre class="arg">${esc(JSON.stringify(event.arguments, null, 2))}</pre>` : "";
+      const result = event.result !== null && event.result !== undefined
+        ? `<pre class="arg">${esc(JSON.stringify(event.result, null, 2))}</pre>` : "";
+      const error = event.error ? `<div class="etext" style="color:var(--red)">${esc(event.error)}</div>` : "";
+      const content = event.content ? `<div class="etext">${esc(event.content)}</div>` : "";
+      return `<div class="event">
+        <div class="seq">#${event.seq}</div>
+        <div class="event-main">
+          <div class="event-top">
+            <span class="badge ${esc(event.type)}">${esc(event.type)}</span>
+            ${event.name ? `<span class="ename">${esc(event.name)}</span>` : ""}
+            ${event.duration_ms !== null ? `<span class="edur">${event.duration_ms} ms</span>` : ""}
+          </div>
+          ${content}${error}${args}${result}
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function renderDiff() {
+    const baseline = runMap().get(state.baselineId) || state.runs[0];
+    const candidate = runMap().get(state.candidateId) || state.runs[1] || state.runs[0];
+    const body = $("diff-body");
+    if (!baseline || !candidate) {
+      $("diff-summary").innerHTML = "";
+      $("diff-hint").textContent = "";
+      body.innerHTML = '<div class="empty">Load two runs to compare tool calls and arguments.</div>';
+      return;
+    }
+    const diff = computeDiff(baseline, candidate);
+    $("diff-hint").textContent = `${toolCalls(baseline).length} → ${toolCalls(candidate).length} tool calls`;
+    $("diff-summary").innerHTML = `
+      <span class="chip"><b>${diff.same}</b> same</span>
+      <span class="chip added"><b>${diff.added}</b> added</span>
+      <span class="chip removed"><b>${diff.removed}</b> removed</span>
+      <span class="chip changed"><b>${diff.changed}</b> changed</span>`;
+
+    if (baseline.run_id === candidate.run_id) {
+      body.innerHTML = `<div class="notice">Both sides point at the same run. Load a second JSONL file and pick it as the candidate to see a real diff.</div>`;
+      return;
+    }
+
+    const rows = diff.rows.map((row) => {
+      const before = row.before ? `<span class="tool">${esc(row.before.name)}</span>` : `<span class="hint">—</span>`;
+      const after = row.after ? `<span class="tool">${esc(row.after.name)}</span>` : `<span class="hint">—</span>`;
+      const beforeArgs = row.before ? esc(JSON.stringify(row.before.arguments)) : "—";
+      const afterArgs = row.after ? esc(JSON.stringify(row.after.arguments)) : "—";
+      return `<tr>
+        <td>${esc(row.key)}</td>
+        <td>${before}<div class="args">${beforeArgs}</div></td>
+        <td>${after}<div class="args">${afterArgs}</div></td>
+        <td><span class="status ${row.status}">${row.status}</span></td>
+      </tr>`;
+    }).join("");
+
+    const argRows = diff.rows.filter((row) => row.status === "changed" && row.before && row.after).flatMap((row) =>
+      diffArguments(row.before.arguments, row.after.arguments).map((arg) => `
+        <div class="arg-row">
+          <div class="path">${esc(arg.path)}</div>
+          <div class="vals"><span class="old">${esc(formatValue(arg.before))}</span><span class="arrow">→</span><span class="new">${esc(formatValue(arg.after))}</span></div>
+        </div>`)
+    ).join("");
+
+    body.innerHTML = `
+      <div class="table-wrap">
+        <table class="diff-table">
+          <thead><tr><th>call</th><th>baseline</th><th>candidate</th><th>status</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="4" class="empty">No tool calls on either side.</td></tr>'}</tbody>
+        </table>
+      </div>
+      ${argRows ? `<div class="section-title">Changed arguments</div><div class="arg-diff">${argRows}</div>` : ""}`;
+  }
+
+  function renderAll() {
+    renderRuns();
+    renderSelects();
+    renderTimeline();
+    renderDiff();
+  }
+
+  async function loadServerRuns() {
+    try {
+      const response = await fetch("api/runs", { headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const runs = (payload.runs || []).map(normaliseRun).filter(Boolean);
+      if (runs.length) {
+        mergeRuns(runs);
+        $("source-hint").textContent = payload.source ? `Loaded ${runs.length} run(s) from ${payload.source}` : `Loaded ${runs.length} run(s)`;
+        renderAll();
+      }
+    } catch (error) {
+      /* Offline or opened as a plain file: the file picker still works. */
+    }
+  }
+
+  async function loadFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const runs = parseTraceText(text);
+      if (!runs.length) throw new Error("No runs found in that file");
+      mergeRuns(runs);
+      $("source-hint").textContent = `Loaded ${runs.length} run(s) from ${file.name}`;
+      renderAll();
+    } catch (error) {
+      $("source-hint").textContent = `Could not parse ${file.name}: ${error.message}`;
+    }
+  }
+
+  $("trace-file").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    await loadFile(file);
+    event.target.value = "";
+  });
+
+  const dropzone = $("dropzone");
+  ["dragenter", "dragover"].forEach((name) => dropzone.addEventListener(name, (event) => {
+    event.preventDefault();
+    dropzone.classList.add("over");
+  }));
+  ["dragleave", "drop"].forEach((name) => dropzone.addEventListener(name, (event) => {
+    event.preventDefault();
+    dropzone.classList.remove("over");
+  }));
+  dropzone.addEventListener("drop", async (event) => {
+    const files = [...(event.dataTransfer.files || [])];
+    for (const file of files) await loadFile(file);
+  });
+
+  $("clear-btn").addEventListener("click", () => {
+    state.runs = [];
+    state.selectedId = null;
+    state.baselineId = null;
+    state.candidateId = null;
+    $("source-hint").textContent = "Cleared";
+    renderAll();
+  });
+
+  $("runs-list").addEventListener("click", (event) => {
+    const roleButton = event.target.closest("[data-role]");
+    if (roleButton) {
+      const runId = roleButton.dataset.run;
+      if (roleButton.dataset.role === "baseline") state.baselineId = runId;
+      else state.candidateId = runId;
+      renderAll();
+      return;
+    }
+    const item = event.target.closest("[data-run]");
+    if (item) {
+      state.selectedId = item.dataset.run;
+      renderAll();
+    }
+  });
+
+  $("timeline-run").addEventListener("change", (event) => {
+    state.selectedId = event.target.value;
+    renderRuns();
+    renderTimeline();
+  });
+  $("baseline-select").addEventListener("change", (event) => {
+    state.baselineId = event.target.value;
+    renderRuns();
+    renderDiff();
+  });
+  $("candidate-select").addEventListener("change", (event) => {
+    state.candidateId = event.target.value;
+    renderRuns();
+    renderDiff();
+  });
+  $("event-filter").addEventListener("input", (event) => {
+    state.filter = event.target.value;
+    renderTimeline();
+  });
+
+  renderAll();
+  loadServerRuns();
+})();
+</script>
+</body>
+</html>
